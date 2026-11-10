@@ -563,6 +563,16 @@
     </div>
     <div class="metrics-grid" id="metrics-retiros"></div>
     <div class="card" style="padding:0;overflow:hidden;">
+      <div class="card-header">Retiros por mes</div>
+      <div class="table-wrap">
+        <table class="normal">
+          <thead><tr><th>Mes</th><th style="text-align:right">Nani</th><th style="text-align:right">Sergio</th><th style="text-align:right">Lauti</th><th style="text-align:right">Total mes</th></tr></thead>
+          <tbody id="tbody-retiros-mes"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="card-header">Detalle de retiros</div>
       <div class="table-wrap">
         <table class="normal">
           <thead><tr><th>#</th><th>Fecha</th><th>Socio</th><th>Concepto</th><th style="text-align:right">Importe</th><th></th></tr></thead>
@@ -1148,9 +1158,15 @@ function eliminarRetiro(id){
   renderRetiros();renderBanner();renderMovimientos();
 }
 
+function mesNombreRet(ym){
+  var meses=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  var p=(ym||'').split('-'); var mi=parseInt(p[1],10)-1;
+  return ((meses[mi]||'')+' '+(p[0]||'')).replace(/^\s+|\s+$/g,'') || 'Sin fecha';
+}
 function renderRetiros(){
   var socios=['Nani','Sergio','Lauti'];
   var colores={Nani:'blue',Sergio:'deposito',Lauti:'cobro'};
+  // --- métricas generales (total histórico por socio) ---
   var mEl=document.getElementById('metrics-retiros');
   var mHtml='';
   socios.forEach(function(s){
@@ -1161,19 +1177,60 @@ function renderRetiros(){
   var tot=retiros.reduce(function(a,b){return a+b.importe;},0);
   mHtml+='<div class="metric-card"><div class="metric-lbl">Total retirado</div><div class="metric-val red">'+fmt(tot)+'</div></div>';
   mEl.innerHTML=mHtml;
+
+  // --- agrupar por mes ---
+  var porMes={};
+  retiros.forEach(function(r){
+    var m=(r.fecha||'').slice(0,7)||'0000-00';
+    if(!porMes[m]){porMes[m]={};socios.forEach(function(s){porMes[m][s]=0;});porMes[m]._tot=0;porMes[m]._items=[];}
+    porMes[m][r.socio]=(porMes[m][r.socio]||0)+r.importe;
+    porMes[m]._tot+=r.importe;
+    porMes[m]._items.push(r);
+  });
+  var meses=Object.keys(porMes).sort().reverse();
+
+  // --- tabla: retiros por mes (matriz) ---
+  var mesBody=document.getElementById('tbody-retiros-mes');
+  if(!meses.length){
+    mesBody.innerHTML='<tr><td colspan="5" class="empty">Sin retiros registrados</td></tr>';
+  } else {
+    var gtot={};socios.forEach(function(s){gtot[s]=0;});
+    var mh='';
+    meses.forEach(function(m){
+      mh+='<tr>'+
+        '<td style="font-weight:600">'+mesNombreRet(m)+'</td>';
+      socios.forEach(function(s){
+        gtot[s]+=porMes[m][s];
+        mh+='<td style="text-align:right;font-family:monospace'+(porMes[m][s]?'" class="neg"':';color:var(--text3)"')+'>'+(porMes[m][s]?fmt(porMes[m][s]):'-')+'</td>';
+      });
+      mh+='<td style="text-align:right;font-family:monospace;font-weight:700" class="neg">'+fmt(porMes[m]._tot)+'</td>'+
+      '</tr>';
+    });
+    // fila de totales
+    mh+='<tr style="border-top:2px solid var(--border)">'+
+      '<td style="font-weight:700">Total</td>';
+    socios.forEach(function(s){ mh+='<td style="text-align:right;font-family:monospace;font-weight:700" class="neg">'+fmt(gtot[s])+'</td>'; });
+    mh+='<td style="text-align:right;font-family:monospace;font-weight:700" class="neg">'+fmt(tot)+'</td></tr>';
+    mesBody.innerHTML=mh;
+  }
+
+  // --- detalle agrupado por mes ---
   var tbody=document.getElementById('tbody-retiros');
-  var lista=retiros.slice().sort(function(a,b){return b.fecha.localeCompare(a.fecha);});
-  if(!lista.length){tbody.innerHTML='<tr><td colspan="6" class="empty">Sin retiros registrados</td></tr>';return;}
+  if(!meses.length){tbody.innerHTML='<tr><td colspan="6" class="empty">Sin retiros registrados</td></tr>';return;}
   var html='';
-  lista.forEach(function(r,i){
-    html+='<tr>'+
-      '<td style="color:var(--text3);font-size:11px">'+(i+1)+'</td>'+
-      '<td style="font-family:monospace">'+fmtDate(r.fecha)+'</td>'+
-      '<td><span class="badge '+(colores[r.socio]||'otro')+'">'+r.socio+'</span></td>'+
-      '<td>'+r.concepto+'</td>'+
-      '<td style="text-align:right;font-family:monospace" class="neg">'+fmt(r.importe)+'</td>'+
-      '<td><button class="btn sm danger" onclick="eliminarRetiro(\''+r.id+'\')">x</button></td>'+
-    '</tr>';
+  meses.forEach(function(m){
+    html+='<tr><td colspan="6" style="background:var(--amber-bg);color:var(--amber);font-weight:700;font-size:12px;letter-spacing:.3px">'+mesNombreRet(m).toUpperCase()+' · '+fmt(porMes[m]._tot)+'</td></tr>';
+    var lista=porMes[m]._items.slice().sort(function(a,b){return b.fecha.localeCompare(a.fecha);});
+    lista.forEach(function(r,i){
+      html+='<tr>'+
+        '<td style="color:var(--text3);font-size:11px">'+(i+1)+'</td>'+
+        '<td style="font-family:monospace">'+fmtDate(r.fecha)+'</td>'+
+        '<td><span class="badge '+(colores[r.socio]||'otro')+'">'+r.socio+'</span></td>'+
+        '<td>'+r.concepto+'</td>'+
+        '<td style="text-align:right;font-family:monospace" class="neg">'+fmt(r.importe)+'</td>'+
+        '<td><button class="btn sm danger" onclick="eliminarRetiro(\''+r.id+'\')">x</button></td>'+
+      '</tr>';
+    });
   });
   tbody.innerHTML=html;
 }
