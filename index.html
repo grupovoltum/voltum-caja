@@ -1388,8 +1388,12 @@ window.addEventListener('load', function(){
 
   window.eliminarMovimiento = function(id){
     if(!confirm('Eliminar este movimiento?'))return;
-    db.collection('movimientos').doc(String(id)).delete()
-      .then(function(){toast('Eliminado');})
+    var sid=String(id);
+    var writes=[db.collection('movimientos').doc(sid).delete()];
+    // Si es un retiro/jornal, borrar también su registro propio
+    if(sid.indexOf('ret_')===0 && retiros.some(function(r){return String(r.id)===sid.slice(4);})) writes.push(db.collection('retiros').doc(sid.slice(4)).delete());
+    if(sid.indexOf('jor_')===0 && jornales.some(function(j){return String(j.id)===sid.slice(4);})) writes.push(db.collection('jornales').doc(sid.slice(4)).delete());
+    Promise.all(writes).then(function(){toast('Eliminado');})
       .catch(function(e){toast('Error: '+e.message,false);});
   };
 
@@ -1418,8 +1422,24 @@ window.addEventListener('load', function(){
     var clienteId=document.getElementById('em-cliente').value;
     var obraId=document.getElementById('em-obra').value;
     if(!fecha||!concepto||isNaN(importe)||importe<=0){alert('Completá fecha, concepto e importe.');return;}
-    db.collection('movimientos').doc(String(_editMovId)).set({fecha:fecha,tipo:tipo,importe:importe,concepto:concepto,clienteId:clienteId,obraId:obraId},{merge:true})
-      .then(function(){toast('Movimiento actualizado');window.cerrarEditMov();})
+    var id=String(_editMovId);
+    var writes=[db.collection('movimientos').doc(id).set({fecha:fecha,tipo:tipo,importe:importe,concepto:concepto,clienteId:clienteId,obraId:obraId},{merge:true})];
+    // Si es un retiro/jornal, actualizar también su registro propio
+    if(id.indexOf('ret_')===0){
+      var rid=id.slice(4);
+      if(retiros.some(function(r){return String(r.id)===rid;})){
+        var upd={fecha:fecha,importe:importe};
+        var mm=concepto.match(/^\[Retiro\s+([^\]]+)\]\s*(.*)$/);
+        if(mm){upd.socio=mm[1].trim();upd.concepto=mm[2].trim();}
+        writes.push(db.collection('retiros').doc(rid).set(upd,{merge:true}));
+      }
+    } else if(id.indexOf('jor_')===0){
+      var jid=id.slice(4);
+      if(jornales.some(function(j){return String(j.id)===jid;})){
+        writes.push(db.collection('jornales').doc(jid).set({fecha:fecha,importe:importe,obraId:obraId},{merge:true}));
+      }
+    }
+    Promise.all(writes).then(function(){toast('Movimiento actualizado');window.cerrarEditMov();})
       .catch(function(e){toast('Error: '+e.message,false);});
   };
 
