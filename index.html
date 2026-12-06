@@ -736,7 +736,7 @@ function renderMovimientos(){
       <td style="text-align:right" class="mono ${ing?'pos':''}">${ing?fmtN(ing):'—'}</td>
       <td style="text-align:right" class="mono ${egr?'neg':''}">${egr?fmtN(egr):'—'}</td>
       <td style="text-align:right" class="${acum>=0?'pos':'neg'} mono">${fmtN(acum)}</td>
-      <td><button class="btn sm danger" onclick="eliminarMovimiento('${m.id}')">×</button></td>
+      <td style="white-space:nowrap"><button class="btn sm" onclick="editarMovimiento('${m.id}')" title="Editar">✎</button> <button class="btn sm danger" onclick="eliminarMovimiento('${m.id}')" title="Eliminar">×</button></td>
     </tr>`;
   }).join('');
 }
@@ -1393,6 +1393,36 @@ window.addEventListener('load', function(){
       .catch(function(e){toast('Error: '+e.message,false);});
   };
 
+  var _editMovId=null;
+  window.editarMovimiento = function(id){
+    var m=movimientos.find(function(x){return String(x.id)===String(id);});
+    if(!m){toast('Movimiento no encontrado',false);return;}
+    _editMovId=m.id;
+    document.getElementById('em-fecha').value=m.fecha||'';
+    document.getElementById('em-tipo').value=m.tipo||'gasto';
+    document.getElementById('em-importe').value=(m.importe!=null?m.importe:'');
+    document.getElementById('em-concepto').value=m.concepto||'';
+    var cliOpts='<option value="">— Sin asignar —</option>'+clientes.map(function(c){return '<option value="'+c.id+'">'+c.nombre+'</option>';}).join('');
+    var ec=document.getElementById('em-cliente'); ec.innerHTML=cliOpts; ec.value=m.clienteId||'';
+    var obraOpts='<option value="">— Sin obra —</option>'+obras.map(function(o){var c=clientes.find(function(x){return x.id==o.clienteId;});return '<option value="'+o.id+'">'+o.nombre+(c?' ('+c.nombre+')':'')+'</option>';}).join('');
+    var eo=document.getElementById('em-obra'); eo.innerHTML=obraOpts; eo.value=m.obraId||'';
+    document.getElementById('edit-mov-modal').style.display='flex';
+  };
+  window.cerrarEditMov = function(){document.getElementById('edit-mov-modal').style.display='none';_editMovId=null;};
+  window.guardarEditMov = function(){
+    if(_editMovId===null||_editMovId===undefined)return;
+    var fecha=document.getElementById('em-fecha').value;
+    var tipo=document.getElementById('em-tipo').value;
+    var importe=parseFloat(document.getElementById('em-importe').value);
+    var concepto=document.getElementById('em-concepto').value.trim();
+    var clienteId=document.getElementById('em-cliente').value;
+    var obraId=document.getElementById('em-obra').value;
+    if(!fecha||!concepto||isNaN(importe)||importe<=0){alert('Completá fecha, concepto e importe.');return;}
+    db.collection('movimientos').doc(String(_editMovId)).set({fecha:fecha,tipo:tipo,importe:importe,concepto:concepto,clienteId:clienteId,obraId:obraId},{merge:true})
+      .then(function(){toast('Movimiento actualizado');window.cerrarEditMov();})
+      .catch(function(e){toast('Error: '+e.message,false);});
+  };
+
   window.agregarCliente = function(){
     var nombre=document.getElementById('cli-nombre').value.trim();
     if(!nombre){alert('El nombre es obligatorio.');return;}
@@ -1535,5 +1565,35 @@ window.addEventListener('load', function(){
 
 });
 </script>
+<div id="edit-mov-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:2000;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this)cerrarEditMov()">
+  <div style="background:var(--surface,#fff);color:var(--text,#111);border-radius:14px;padding:22px;max-width:460px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.35)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h3 style="margin:0;font-size:17px">Editar movimiento</h3>
+      <button class="btn sm" onclick="cerrarEditMov()">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="field"><label>Fecha</label><input type="date" id="em-fecha"></div>
+      <div class="field"><label>Tipo</label><select id="em-tipo">
+        <option value="cobro">Cobro de obra</option>
+        <option value="ingreso">Ingreso</option>
+        <option value="gasto">Gasto</option>
+        <option value="pago">Pago a proveedor</option>
+        <option value="alquiler">Alquiler</option>
+        <option value="retiro">Retiro</option>
+        <option value="deposito">Depósito</option>
+        <option value="otro">Otro</option>
+      </select></div>
+      <div class="field"><label>Importe ($)</label><input type="number" id="em-importe" min="0" step="0.01"></div>
+      <div class="field"><label>Concepto</label><input type="text" id="em-concepto"></div>
+      <div class="field"><label>Cliente</label><select id="em-cliente"></select></div>
+      <div class="field"><label>Obra</label><select id="em-obra"></select></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:20px">
+      <button class="btn" onclick="cerrarEditMov()" style="flex:1">Cancelar</button>
+      <button class="btn primary" onclick="guardarEditMov()" style="flex:1">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
 </body>
 </html>
