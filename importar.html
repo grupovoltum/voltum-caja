@@ -14,33 +14,32 @@
   .card h2{font-size:14px;color:#05D398;margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px}
   .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #1a2230;font-size:14px}
   .row:last-child{border-bottom:none}
-  .row b{font-family:'DM Mono',monospace}
+  .row b{font-family:monospace}
   .pos{color:#05D398}.neg{color:#ff6b6b}.mut{color:#8a94a8}
   button{background:#05D398;color:#04110d;border:none;border-radius:9px;padding:12px 18px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:10px}
   button.ghost{background:transparent;color:#e7eaf0;border:1px solid #333c4a}
   button.danger{background:#3a1620;color:#ff8a8a;border:1px solid #5a2330}
   button:disabled{opacity:.4;cursor:not-allowed}
-  .step{opacity:.5;pointer-events:none}
-  .step.on{opacity:1;pointer-events:auto}
+  .step{opacity:.5;pointer-events:none}.step.on{opacity:1;pointer-events:auto}
   #log{font-family:monospace;font-size:12px;color:#9fb0c3;white-space:pre-wrap;margin-top:10px;max-height:200px;overflow:auto}
   .warn{color:#ffc266;font-size:13px;margin-top:8px}
-  .big{font-size:22px;font-weight:700;font-family:'DM Mono',monospace}
+  .big{font-size:20px;font-weight:700;font-family:monospace}
 </style></head>
 <body><div class="wrap">
   <h1>Importar histórico → Caja Voltum</h1>
-  <div class="sub">Carga los movimientos previos a mayo 2026 y reconcilia el saldo. Hacé el backup primero.</div>
+  <div class="sub">Carga cobros y gastos mensuales (pre-mayo), reparte los retiros promediados dic–abr, y reconcilia el saldo (no cambia). Idempotente: se puede correr de nuevo sin romper nada.</div>
 
   <div class="card">
     <h2>Estado</h2>
     <div class="row"><span>Conexión</span><b id="st-conn" class="mut">conectando…</b></div>
     <div class="row"><span>Movimientos actuales</span><b id="st-movs">—</b></div>
     <div class="row"><span>Saldo actual en caja</span><b id="st-saldo" class="big">—</b></div>
-    <div class="row"><span>"Ajuste de caja" detectado</span><b id="st-ajuste">—</b></div>
+    <div class="row"><span>Ajuste de apertura detectado</span><b id="st-ajuste">—</b></div>
   </div>
 
   <div class="card" id="c1">
-    <h2>Paso 1 · Backup (por las dudas)</h2>
-    <div class="mut" style="font-size:13px">Descarga un archivo con TODOS tus datos actuales. Si algo sale mal, se puede restaurar con eso.</div>
+    <h2>Paso 1 · Backup</h2>
+    <div class="mut" style="font-size:13px">Descarga TODOS tus datos actuales, por las dudas.</div>
     <button id="btn-backup">⬇️ Descargar backup</button>
     <span id="backup-ok" class="pos" style="margin-left:10px"></span>
   </div>
@@ -52,134 +51,134 @@
   </div>
 
   <div class="card step" id="c3">
-    <h2>Paso 3 · Importar</h2>
-    <div class="mut" style="font-size:13px">Crea los movimientos históricos y ajusta la apertura. El saldo total queda igual.</div>
-    <button id="btn-import" disabled>✅ Importar ahora</button>
+    <h2>Paso 3 · Aplicar</h2>
+    <div class="mut" style="font-size:13px">Borra los retiros viejos y las 3 filas del 03/05, crea los 48 registros y ajusta la apertura.</div>
+    <button id="btn-import" disabled>✅ Aplicar ahora</button>
   </div>
 
   <div class="card">
     <h2>Deshacer</h2>
-    <div class="mut" style="font-size:13px">Borra todo lo que cargó esta herramienta y restaura el "Ajuste de caja".</div>
-    <button id="btn-undo" class="danger">↩️ Deshacer importación</button>
+    <div class="mut" style="font-size:13px">Vuelve TODO al estado original (Ajuste de caja 13.130.000 + los 3 retiros del 03/05).</div>
+    <button id="btn-undo" class="danger">↩️ Deshacer</button>
   </div>
 
   <div id="log"></div>
 </div>
 
 <script>
-firebase.initializeApp({
-  apiKey:"AIzaSyATlvI40KY25fbxc77_AUFRKh66SmySXCc",
-  authDomain:"voltum-movimientos.firebaseapp.com",
-  projectId:"voltum-movimientos",
-  storageBucket:"voltum-movimientos.firebasestorage.app",
-  messagingSenderId:"460115198912",
-  appId:"1:460115198912:web:79d50767378b12fc6a3e25"
-});
+firebase.initializeApp({apiKey:"AIzaSyATlvI40KY25fbxc77_AUFRKh66SmySXCc",authDomain:"voltum-movimientos.firebaseapp.com",projectId:"voltum-movimientos",storageBucket:"voltum-movimientos.firebasestorage.app",messagingSenderId:"460115198912",appId:"1:460115198912:web:79d50767378b12fc6a3e25"});
 var db=firebase.firestore();
-
-var RECS=[{"tipo": "gasto", "fecha": "2023-01-31", "importe": 49000, "concepto": "Gastos enero 2023 (histórico)", "obraNombre": "", "idpref": "histg_202301"}, {"tipo": "gasto", "fecha": "2025-12-31", "importe": 4435640, "concepto": "Gastos diciembre 2025 (histórico)", "obraNombre": "", "idpref": "histg_202512"}, {"tipo": "gasto", "fecha": "2026-01-31", "importe": 832000, "concepto": "Gastos enero 2026 (histórico)", "obraNombre": "", "idpref": "histg_202601"}, {"tipo": "gasto", "fecha": "2026-02-28", "importe": 992391, "concepto": "Gastos febrero 2026 (histórico)", "obraNombre": "", "idpref": "histg_202602"}, {"tipo": "gasto", "fecha": "2026-03-31", "importe": 333500, "concepto": "Gastos marzo 2026 (histórico)", "obraNombre": "", "idpref": "histg_202603"}, {"tipo": "gasto", "fecha": "2026-04-30", "importe": 48400, "concepto": "Gastos abril 2026 (histórico)", "obraNombre": "", "idpref": "histg_202604"}, {"tipo": "gasto", "fecha": "2026-01-31", "importe": 250000, "concepto": "Jornales enero 2026 (histórico)", "obraNombre": "", "idpref": "jor_hist_202601"}, {"tipo": "gasto", "fecha": "2026-02-28", "importe": 610000, "concepto": "Jornales febrero 2026 (histórico)", "obraNombre": "", "idpref": "jor_hist_202602"}, {"tipo": "gasto", "fecha": "2026-03-31", "importe": 500000, "concepto": "Jornales marzo 2026 (histórico)", "obraNombre": "", "idpref": "jor_hist_202603"}, {"tipo": "gasto", "fecha": "2026-04-30", "importe": 495000, "concepto": "Jornales abril 2026 (histórico)", "obraNombre": "", "idpref": "jor_hist_202604"}, {"tipo": "retiro", "fecha": "2025-01-31", "importe": 385500, "concepto": "[Retiro —] histórico enero 2025", "obraNombre": "", "idpref": "ret_hist_202501_"}, {"tipo": "retiro", "fecha": "2026-01-31", "importe": 3426000, "concepto": "[Retiro —] histórico enero 2026", "obraNombre": "", "idpref": "ret_hist_202601_"}, {"tipo": "retiro", "fecha": "2026-02-28", "importe": 2530000, "concepto": "[Retiro —] histórico febrero 2026", "obraNombre": "", "idpref": "ret_hist_202602_"}, {"tipo": "retiro", "fecha": "2026-03-31", "importe": 4246000, "concepto": "[Retiro —] histórico marzo 2026", "obraNombre": "", "idpref": "ret_hist_202603_"}, {"tipo": "retiro", "fecha": "2026-04-30", "importe": 5505000, "concepto": "[Retiro —] histórico abril 2026", "obraNombre": "", "idpref": "ret_hist_202604_"}, {"tipo": "retiro", "fecha": "2026-04-30", "importe": 700000, "concepto": "[Retiro Lauti] histórico abril 2026", "obraNombre": "", "idpref": "ret_hist_202604_lauti"}, {"tipo": "retiro", "fecha": "2026-04-30", "importe": 808000, "concepto": "[Retiro Nani] histórico abril 2026", "obraNombre": "", "idpref": "ret_hist_202604_nani"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 320000, "concepto": "Cobro Comarca de Allende diciembre 2025 (histórico)", "obraNombre": "Comarca de Allende", "idpref": "histc_202512_comarca_de_allende"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 8298000, "concepto": "Cobro La Luisita diciembre 2025 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202512_la_luisita"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 600000, "concepto": "Cobro Salsipuedes diciembre 2025 (histórico)", "obraNombre": "Salsipuedes", "idpref": "histc_202512_salsipuedes"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 1400000, "concepto": "Cobro Tejas 2 diciembre 2025 (histórico)", "obraNombre": "Tejas 2", "idpref": "histc_202512_tejas_2"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 168400, "concepto": "Cobro (sin obra) enero 2026 (histórico)", "obraNombre": "", "idpref": "histc_202601_sin_obra"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 450000, "concepto": "Cobro Casa Molle 2 enero 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202601_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 665000, "concepto": "Cobro Driving Golf enero 2026 (histórico)", "obraNombre": "Driving Golf", "idpref": "histc_202601_driving_golf"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 3202000, "concepto": "Cobro La Luisita enero 2026 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202601_la_luisita"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 275000, "concepto": "Cobro Pedros Wine enero 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202601_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 244000, "concepto": "Cobro Tejas 2 enero 2026 (histórico)", "obraNombre": "Tejas 2", "idpref": "histc_202601_tejas_2"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 2540000, "concepto": "Cobro (sin obra) febrero 2026 (histórico)", "obraNombre": "", "idpref": "histc_202602_sin_obra"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 2795000, "concepto": "Cobro Casa Molle 1 febrero 2026 (histórico)", "obraNombre": "Casa Molle 1", "idpref": "histc_202602_casa_molle_1"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 800000, "concepto": "Cobro Casa Molle 2 febrero 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202602_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 500000, "concepto": "Cobro La Luisita febrero 2026 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202602_la_luisita"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 1345000, "concepto": "Cobro Pedros Wine febrero 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202602_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1100000, "concepto": "Cobro (sin obra) marzo 2026 (histórico)", "obraNombre": "", "idpref": "histc_202603_sin_obra"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1112000, "concepto": "Cobro Casa Molle 1 marzo 2026 (histórico)", "obraNombre": "Casa Molle 1", "idpref": "histc_202603_casa_molle_1"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 600000, "concepto": "Cobro Casa Molle 2 marzo 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202603_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1300000, "concepto": "Cobro Casa Sauce marzo 2026 (histórico)", "obraNombre": "Casa Sauce", "idpref": "histc_202603_casa_sauce"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1900000, "concepto": "Cobro La Luisita marzo 2026 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202603_la_luisita"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 404000, "concepto": "Cobro Pedros Wine marzo 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202603_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 762000, "concepto": "Cobro Casa Molle 1 abril 2026 (histórico)", "obraNombre": "Casa Molle 1", "idpref": "histc_202604_casa_molle_1"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1715000, "concepto": "Cobro Casa Molle 2 abril 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202604_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1400000, "concepto": "Cobro Casa Sauce abril 2026 (histórico)", "obraNombre": "Casa Sauce", "idpref": "histc_202604_casa_sauce"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1000000, "concepto": "Cobro Comarca de Allende abril 2026 (histórico)", "obraNombre": "Comarca de Allende", "idpref": "histc_202604_comarca_de_allende"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 70000, "concepto": "Cobro Pedros Wine abril 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202604_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1393000, "concepto": "Cobro Tejas 2 abril 2026 (histórico)", "obraNombre": "Tejas 2", "idpref": "histc_202604_tejas_2"}];
-var HISTNET=10211969;              // neto de RECS (cobros - egresos)
+var RECS=[{"tipo": "gasto", "fecha": "2023-01-31", "importe": 49000, "concepto": "Gastos enero 2023 (histórico)", "obraNombre": "", "idpref": "histg_202301"}, {"tipo": "gasto", "fecha": "2025-12-31", "importe": 4435640, "concepto": "Gastos diciembre 2025 (histórico)", "obraNombre": "", "idpref": "histg_202512"}, {"tipo": "gasto", "fecha": "2026-01-31", "importe": 832000, "concepto": "Gastos enero 2026 (histórico)", "obraNombre": "", "idpref": "histg_202601"}, {"tipo": "gasto", "fecha": "2026-02-28", "importe": 992391, "concepto": "Gastos febrero 2026 (histórico)", "obraNombre": "", "idpref": "histg_202602"}, {"tipo": "gasto", "fecha": "2026-03-31", "importe": 333500, "concepto": "Gastos marzo 2026 (histórico)", "obraNombre": "", "idpref": "histg_202603"}, {"tipo": "gasto", "fecha": "2026-04-30", "importe": 48400, "concepto": "Gastos abril 2026 (histórico)", "obraNombre": "", "idpref": "histg_202604"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 320000, "concepto": "Cobro Comarca de Allende diciembre 2025 (histórico)", "obraNombre": "Comarca de Allende", "idpref": "histc_202512_comarca_de_allende"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 8298000, "concepto": "Cobro La Luisita diciembre 2025 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202512_la_luisita"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 600000, "concepto": "Cobro Salsipuedes diciembre 2025 (histórico)", "obraNombre": "Salsipuedes", "idpref": "histc_202512_salsipuedes"}, {"tipo": "cobro", "fecha": "2025-12-31", "importe": 1400000, "concepto": "Cobro Tejas 2 diciembre 2025 (histórico)", "obraNombre": "Tejas 2", "idpref": "histc_202512_tejas_2"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 168400, "concepto": "Cobro (sin obra) enero 2026 (histórico)", "obraNombre": "", "idpref": "histc_202601_sin_obra"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 450000, "concepto": "Cobro Casa Molle 2 enero 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202601_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 665000, "concepto": "Cobro Driving Golf enero 2026 (histórico)", "obraNombre": "Driving Golf", "idpref": "histc_202601_driving_golf"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 3202000, "concepto": "Cobro La Luisita enero 2026 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202601_la_luisita"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 275000, "concepto": "Cobro Pedros Wine enero 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202601_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-01-31", "importe": 244000, "concepto": "Cobro Tejas 2 enero 2026 (histórico)", "obraNombre": "Tejas 2", "idpref": "histc_202601_tejas_2"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 2540000, "concepto": "Cobro (sin obra) febrero 2026 (histórico)", "obraNombre": "", "idpref": "histc_202602_sin_obra"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 2795000, "concepto": "Cobro Casa Molle 1 febrero 2026 (histórico)", "obraNombre": "Casa Molle 1", "idpref": "histc_202602_casa_molle_1"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 800000, "concepto": "Cobro Casa Molle 2 febrero 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202602_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 500000, "concepto": "Cobro La Luisita febrero 2026 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202602_la_luisita"}, {"tipo": "cobro", "fecha": "2026-02-28", "importe": 1345000, "concepto": "Cobro Pedros Wine febrero 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202602_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1100000, "concepto": "Cobro (sin obra) marzo 2026 (histórico)", "obraNombre": "", "idpref": "histc_202603_sin_obra"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1112000, "concepto": "Cobro Casa Molle 1 marzo 2026 (histórico)", "obraNombre": "Casa Molle 1", "idpref": "histc_202603_casa_molle_1"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 600000, "concepto": "Cobro Casa Molle 2 marzo 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202603_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1300000, "concepto": "Cobro Casa Sauce marzo 2026 (histórico)", "obraNombre": "Casa Sauce", "idpref": "histc_202603_casa_sauce"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 1900000, "concepto": "Cobro La Luisita marzo 2026 (histórico)", "obraNombre": "La Luisita", "idpref": "histc_202603_la_luisita"}, {"tipo": "cobro", "fecha": "2026-03-31", "importe": 404000, "concepto": "Cobro Pedros Wine marzo 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202603_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 762000, "concepto": "Cobro Casa Molle 1 abril 2026 (histórico)", "obraNombre": "Casa Molle 1", "idpref": "histc_202604_casa_molle_1"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1715000, "concepto": "Cobro Casa Molle 2 abril 2026 (histórico)", "obraNombre": "Casa Molle 2", "idpref": "histc_202604_casa_molle_2"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1400000, "concepto": "Cobro Casa Sauce abril 2026 (histórico)", "obraNombre": "Casa Sauce", "idpref": "histc_202604_casa_sauce"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1000000, "concepto": "Cobro Comarca de Allende abril 2026 (histórico)", "obraNombre": "Comarca de Allende", "idpref": "histc_202604_comarca_de_allende"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 70000, "concepto": "Cobro Pedros Wine abril 2026 (histórico)", "obraNombre": "Pedros Wine", "idpref": "histc_202604_pedros_wine"}, {"tipo": "cobro", "fecha": "2026-04-30", "importe": 1393000, "concepto": "Cobro Tejas 2 abril 2026 (histórico)", "obraNombre": "Tejas 2", "idpref": "histc_202604_tejas_2"}, {"tipo": "retiro", "fecha": "2025-12-31", "importe": 1284100, "concepto": "[Retiro Sergio] histórico diciembre 2025 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202512_sergio"}, {"tipo": "retiro", "fecha": "2026-01-31", "importe": 1284100, "concepto": "[Retiro Sergio] histórico enero 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202601_sergio"}, {"tipo": "retiro", "fecha": "2026-02-28", "importe": 1284100, "concepto": "[Retiro Sergio] histórico febrero 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202602_sergio"}, {"tipo": "retiro", "fecha": "2026-03-31", "importe": 1284100, "concepto": "[Retiro Sergio] histórico marzo 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202603_sergio"}, {"tipo": "retiro", "fecha": "2026-04-30", "importe": 1284100, "concepto": "[Retiro Sergio] histórico abril 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202604_sergio"}, {"tipo": "retiro", "fecha": "2025-12-31", "importe": 1355100, "concepto": "[Retiro Lauti] histórico diciembre 2025 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202512_lauti"}, {"tipo": "retiro", "fecha": "2026-01-31", "importe": 1355100, "concepto": "[Retiro Lauti] histórico enero 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202601_lauti"}, {"tipo": "retiro", "fecha": "2026-02-28", "importe": 1355100, "concepto": "[Retiro Lauti] histórico febrero 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202602_lauti"}, {"tipo": "retiro", "fecha": "2026-03-31", "importe": 1355100, "concepto": "[Retiro Lauti] histórico marzo 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202603_lauti"}, {"tipo": "retiro", "fecha": "2026-04-30", "importe": 1355100, "concepto": "[Retiro Lauti] histórico abril 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202604_lauti"}, {"tipo": "retiro", "fecha": "2025-12-31", "importe": 1494900, "concepto": "[Retiro Nani] histórico diciembre 2025 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202512_nani"}, {"tipo": "retiro", "fecha": "2026-01-31", "importe": 1494900, "concepto": "[Retiro Nani] histórico enero 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202601_nani"}, {"tipo": "retiro", "fecha": "2026-02-28", "importe": 1494900, "concepto": "[Retiro Nani] histórico febrero 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202602_nani"}, {"tipo": "retiro", "fecha": "2026-03-31", "importe": 1494900, "concepto": "[Retiro Nani] histórico marzo 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202603_nani"}, {"tipo": "retiro", "fecha": "2026-04-30", "importe": 1494900, "concepto": "[Retiro Nani] histórico abril 2026 (promedio)", "obraNombre": "", "idpref": "ret_hprom_202604_nani"}];
 var POS=['cobro','ingreso','deposito'];
-
-var MOVS=[], OBRAS=[], AJUSTE=null, OBRAMAP={}, BACKUP=false;
+var LUMP_FECHA='2026-05-03';
+var MOVS=[], OBRAS=[], AJUSTE=null, OBRAMAP={}, BACKUP=false, PLAN=null;
 
 function log(m){var l=document.getElementById('log');l.textContent+=m+"\n";l.scrollTop=l.scrollHeight;}
 function fmt(n){return '$'+Math.round(n).toLocaleString('es-AR');}
 function norm(s){return (s||'').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();}
-function saldoDe(arr){var i=0,e=0;arr.forEach(function(m){var v=Number(m.importe)||0;if(POS.indexOf(m.tipo)>=0)i+=v;else e+=v;});return i-e;}
+function signed(m){var v=Number(m.importe)||0;return POS.indexOf(m.tipo)>=0?v:-v;}
+function saldoDe(arr){return arr.reduce(function(a,m){return a+signed(m);},0);}
 
 function cargar(){
-  Promise.all([
-    db.collection('movimientos').get(),
-    db.collection('obras').get()
-  ]).then(function(res){
+  Promise.all([db.collection('movimientos').get(),db.collection('obras').get()]).then(function(res){
     MOVS=res[0].docs.map(function(d){return Object.assign({_id:d.id},d.data());});
     OBRAS=res[1].docs.map(function(d){return Object.assign({_id:d.id},d.data());});
-    document.getElementById('st-conn').textContent='conectado';
-    document.getElementById('st-conn').className='pos';
+    document.getElementById('st-conn').textContent='conectado';document.getElementById('st-conn').className='pos';
     document.getElementById('st-movs').textContent=MOVS.length;
     var s=saldoDe(MOVS);
-    document.getElementById('st-saldo').textContent=fmt(s);
-    document.getElementById('st-saldo').className='big '+(s>=0?'pos':'neg');
-    // detectar ajuste de caja
-    var cand=MOVS.filter(function(m){return POS.indexOf(m.tipo)>=0 && norm(m.concepto).indexOf('ajuste de caja')>=0;});
-    if(cand.length===1){ AJUSTE=cand[0]; document.getElementById('st-ajuste').textContent=fmt(AJUSTE.importe)+' ('+AJUSTE.fecha+')'; }
-    else if(cand.length===0){ document.getElementById('st-ajuste').textContent='no encontrado'; document.getElementById('st-ajuste').className='neg'; }
-    else { AJUSTE=cand.sort(function(a,b){return Math.abs(b.importe-13130000)-Math.abs(a.importe-13130000);}).slice(-1)[0]; document.getElementById('st-ajuste').textContent=fmt(AJUSTE.importe)+' ('+cand.length+' candidatos, tomo el más cercano)'; }
-    // match obras
+    document.getElementById('st-saldo').textContent=fmt(s);document.getElementById('st-saldo').className='big '+(s>=0?'pos':'neg');
+    AJUSTE=MOVS.filter(function(m){var c=norm(m.concepto);return c.indexOf('ajuste de caja')>=0||c.indexOf('ajuste de apertura')>=0;}).sort(function(a,b){return Math.abs(b.importe)-Math.abs(a.importe);})[0]||null;
+    document.getElementById('st-ajuste').textContent=AJUSTE?(fmt(signed(AJUSTE))+' · '+(AJUSTE.concepto||'')):'NO ENCONTRADO';
+    if(!AJUSTE)document.getElementById('st-ajuste').className='neg';
     RECS.filter(function(r){return r.tipo==='cobro'&&r.obraNombre;}).forEach(function(r){
       if(OBRAMAP[r.obraNombre]!==undefined)return;
       var o=OBRAS.find(function(x){var a=norm(x.nombre),b=norm(r.obraNombre);return a===b||a.indexOf(b)>=0||b.indexOf(a)>=0;});
       OBRAMAP[r.obraNombre]=o?o._id:'';
     });
-    log('Conectado. '+MOVS.length+' movimientos, '+OBRAS.length+' obras.');
-  }).catch(function(e){ document.getElementById('st-conn').textContent='ERROR: '+e.message; document.getElementById('st-conn').className='neg'; log('ERROR al conectar: '+e.message); });
+    log('Conectado. '+MOVS.length+' movimientos.');
+  }).catch(function(e){document.getElementById('st-conn').textContent='ERROR: '+e.message;document.getElementById('st-conn').className='neg';log('ERROR: '+e.message);});
+}
+
+function calcularPlan(){
+  // a borrar: retiros viejos mios (ret_hist_), jornales mios (jor_hist_), y las 3 filas de retiro del 03/05
+  var toDelete=MOVS.filter(function(m){
+    var id=String(m.id||m._id||'');
+    if(m.tipo==='retiro'&&m.fecha===LUMP_FECHA)return true;
+    if(m.origen==='import_hist'&&(id.indexOf('ret_hist_')===0||id.indexOf('jor_hist_')===0))return true;
+    return false;
+  });
+  var createdRec=RECS.map(function(r){
+    var obraId=(r.tipo==='cobro'&&r.obraNombre)?(OBRAMAP[r.obraNombre]||''):'';
+    return {_id:r.idpref,id:r.idpref,fecha:r.fecha,tipo:r.tipo,importe:r.importe,concepto:r.concepto,clienteId:'',obraId:obraId,origen:'import_hist'};
+  });
+  // mapa final SIN cambiar el ajuste
+  var map={}; MOVS.forEach(function(m){map[m._id]=m;});
+  toDelete.forEach(function(d){delete map[d._id];});
+  createdRec.forEach(function(r){map[r._id]=r;});
+  var sBefore=saldoDe(MOVS);
+  var sNoAdj=saldoDe(Object.keys(map).map(function(k){return map[k];}));
+  var ajNewSigned=AJUSTE?(sBefore - sNoAdj + signed(AJUSTE)):(sBefore - sNoAdj);
+  var ajTipo=ajNewSigned>=0?'ingreso':'gasto';
+  var ajImp=Math.abs(Math.round(ajNewSigned));
+  // verificación
+  if(AJUSTE)map[AJUSTE._id]=Object.assign({},AJUSTE,{tipo:ajTipo,importe:ajImp});
+  var sAfter=saldoDe(Object.keys(map).map(function(k){return map[k];}));
+  return {toDelete:toDelete,createdRec:createdRec,ajTipo:ajTipo,ajImp:ajImp,sBefore:sBefore,sAfter:sAfter};
 }
 
 document.getElementById('btn-backup').onclick=function(){
   Promise.all(['movimientos','obras','clientes','retiros','jornales'].map(function(c){return db.collection(c).get().then(function(s){return [c,s.docs.map(function(d){return d.data();})];});}))
-  .then(function(all){
-    var obj={}; all.forEach(function(p){obj[p[0]]=p[1];}); obj._fecha=new Date().toISOString();
-    var blob=new Blob([JSON.stringify(obj,null,1)],{type:'application/json'});
-    var a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='voltum-backup-'+new Date().toISOString().slice(0,10)+'.json'; a.click();
-    BACKUP=true; document.getElementById('backup-ok').textContent='✔ backup descargado';
-    document.getElementById('c2').classList.add('on');
-    log('Backup descargado ('+obj.movimientos.length+' movimientos).');
+  .then(function(all){var obj={};all.forEach(function(p){obj[p[0]]=p[1];});obj._fecha=new Date().toISOString();
+    var blob=new Blob([JSON.stringify(obj,null,1)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='voltum-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+    BACKUP=true;document.getElementById('backup-ok').textContent='✔ backup descargado';document.getElementById('c2').classList.add('on');log('Backup descargado ('+obj.movimientos.length+' movimientos).');
   }).catch(function(e){log('ERROR backup: '+e.message);});
 };
 
 document.getElementById('btn-prev').onclick=function(){
-  if(!AJUSTE){alert('No encontré el "Ajuste de caja". Revisá la Caja.');return;}
-  if(AJUSTE._histOrig||norm(AJUSTE.concepto).indexOf('apertura')>=0){document.getElementById('prev-body').innerHTML='<span class="warn">⚠️ Parece que ya se importó antes (el ajuste ya fue modificado). No vuelvas a importar o duplicás.</span>';return;}
-  var sBefore=saldoDe(MOVS);
-  var newAj=AJUSTE.importe-HISTNET;
-  var sAfter=sBefore+HISTNET+(newAj-AJUSTE.importe);
+  if(!AJUSTE){alert('No encontré el ajuste de apertura/caja. Revisá la Caja.');return;}
+  PLAN=calcularPlan();
+  var igual=Math.round(PLAN.sAfter)===Math.round(PLAN.sBefore);
+  var h='<div class="row"><span>Borra (retiros viejos + 3 del 03/05)</span><b>'+PLAN.toDelete.length+'</b></div>'+
+   '<div class="row"><span>Crea/actualiza (cobros, gastos, retiros prom.)</span><b>'+PLAN.createdRec.length+'</b></div>'+
+   '<div class="row"><span>Ajuste de apertura</span><b class="neg">'+(PLAN.ajTipo==='gasto'?'- ':'+ ')+fmt(PLAN.ajImp)+'</b></div>'+
+   '<div class="row"><span>Saldo ANTES</span><b class="big">'+fmt(PLAN.sBefore)+'</b></div>'+
+   '<div class="row"><span>Saldo DESPUÉS</span><b class="big '+(igual?'pos':'neg')+'">'+fmt(PLAN.sAfter)+'</b></div>';
   var unmatched=Object.keys(OBRAMAP).filter(function(k){return !OBRAMAP[k];});
-  var h='<div class="row"><span>Movimientos a crear</span><b>'+RECS.length+'</b></div>'+
-   '<div class="row"><span>Ajuste de caja actual</span><b>'+fmt(AJUSTE.importe)+'</b></div>'+
-   '<div class="row"><span>→ pasa a "Ajuste de apertura"</span><b>'+fmt(newAj)+'</b></div>'+
-   '<div class="row"><span>Saldo ANTES</span><b class="big">'+fmt(sBefore)+'</b></div>'+
-   '<div class="row"><span>Saldo DESPUÉS</span><b class="big '+(Math.round(sAfter)===Math.round(sBefore)?'pos':'neg')+'">'+fmt(sAfter)+'</b></div>';
-  if(unmatched.length) h+='<div class="warn">Obras sin coincidencia (se cargan igual, sin vincular): '+unmatched.join(', ')+'</div>';
-  if(Math.round(sAfter)!==Math.round(sBefore)) h+='<div class="warn">⚠️ El saldo no coincide — NO importes y avisá.</div>';
-  else h+='<div class="pos" style="margin-top:8px;font-size:13px">✔ El saldo total no cambia.</div>';
-  document.getElementById('prev-body').innerHTML=h;
-  document.getElementById('c3').classList.add('on');
-  document.getElementById('btn-import').disabled=!(BACKUP && Math.round(sAfter)===Math.round(sBefore));
+  if(unmatched.length)h+='<div class="warn">Obras sin vincular (se cargan igual): '+unmatched.join(', ')+'</div>';
+  h+=igual?'<div class="pos" style="margin-top:8px;font-size:13px">✔ El saldo no cambia.</div>':'<div class="warn">⚠️ El saldo cambia — NO apliques y avisá.</div>';
+  document.getElementById('prev-body').innerHTML=h;document.getElementById('c3').classList.add('on');
+  document.getElementById('btn-import').disabled=!(BACKUP&&igual);
 };
 
 document.getElementById('btn-import').onclick=function(){
   if(!BACKUP){alert('Descargá el backup primero.');return;}
-  if(!AJUSTE){alert('No hay ajuste de caja.');return;}
-  if(AJUSTE._histOrig||norm(AJUSTE.concepto).indexOf('apertura')>=0){alert('Ya fue importado. Cancelo para no duplicar.');return;}
-  if(!confirm('Voy a crear '+RECS.length+' movimientos y ajustar la apertura. ¿Confirmás?'))return;
+  if(!PLAN){alert('Previsualizá primero.');return;}
+  if(!confirm('Voy a borrar '+PLAN.toDelete.length+' y crear/actualizar '+PLAN.createdRec.length+' + ajuste. ¿Confirmás?'))return;
+  try{localStorage.setItem('voltum_corr_snap',JSON.stringify({lumps:PLAN.toDelete.filter(function(d){return d.tipo==='retiro'&&d.fecha===LUMP_FECHA;}).map(function(d){return {id:d.id||d._id,fecha:d.fecha,tipo:d.tipo,importe:d.importe,concepto:d.concepto,clienteId:d.clienteId||'',obraId:d.obraId||''};}),ajusteId:AJUSTE._id,ajusteOrig:(AJUSTE._histOrig||{importe:13130000,concepto:'Ajuste de caja'})}));}catch(e){}
   var batch=db.batch();
-  RECS.forEach(function(r){
-    var obraId=(r.tipo==='cobro' && r.obraNombre)?(OBRAMAP[r.obraNombre]||''):'';
-    batch.set(db.collection('movimientos').doc(r.idpref),{id:r.idpref,fecha:r.fecha,tipo:r.tipo,importe:r.importe,concepto:r.concepto,clienteId:'',obraId:obraId,origen:'import_hist'});
-  });
-  var newAj=AJUSTE.importe-HISTNET;
-  batch.set(db.collection('movimientos').doc(AJUSTE._id),{importe:newAj,concepto:'Ajuste de apertura (histórico)',_histOrig:{importe:AJUSTE.importe,concepto:AJUSTE.concepto||'Ajuste de caja'}},{merge:true});
-  batch.commit().then(function(){
-    try{localStorage.setItem('voltum_import_undo',JSON.stringify({ajusteId:AJUSTE._id,importe:AJUSTE.importe,concepto:AJUSTE.concepto||'Ajuste de caja'}));}catch(e){}
-    log('✅ Importado: '+RECS.length+' movimientos + ajuste de apertura '+fmt(newAj)+'.');
-    alert('✅ Listo. Refrescá la Caja y verificá el saldo.');
-    document.getElementById('btn-import').disabled=true; cargar();
-  }).catch(function(e){log('ERROR import: '+e.message);alert('Error: '+e.message);});
+  PLAN.toDelete.forEach(function(d){batch.delete(db.collection('movimientos').doc(d._id));});
+  PLAN.createdRec.forEach(function(r){batch.set(db.collection('movimientos').doc(r._id),{id:r.id,fecha:r.fecha,tipo:r.tipo,importe:r.importe,concepto:r.concepto,clienteId:'',obraId:r.obraId,origen:'import_hist'});});
+  var orig=AJUSTE._histOrig||{importe:13130000,concepto:'Ajuste de caja'};
+  batch.set(db.collection('movimientos').doc(AJUSTE._id),{tipo:PLAN.ajTipo,importe:PLAN.ajImp,concepto:'Ajuste de apertura (gastos/jornales históricos)',_histOrig:orig,_corr:true},{merge:true});
+  batch.commit().then(function(){log('✅ Aplicado. Ajuste de apertura: '+(PLAN.ajTipo==='gasto'?'-':'+')+fmt(PLAN.ajImp)+'.');alert('✅ Listo. Refrescá la Caja y verificá el saldo.');document.getElementById('btn-import').disabled=true;cargar();})
+  .catch(function(e){log('ERROR: '+e.message);alert('Error: '+e.message);});
 };
 
 document.getElementById('btn-undo').onclick=function(){
-  if(!confirm('Esto borra TODO lo que cargó esta herramienta y restaura el Ajuste de caja. ¿Seguro?'))return;
+  if(!confirm('Vuelve TODO al estado original (Ajuste de caja 13.130.000 + 3 retiros del 03/05). ¿Seguro?'))return;
+  var snap=null; try{snap=JSON.parse(localStorage.getItem('voltum_corr_snap'));}catch(e){}
   db.collection('movimientos').where('origen','==','import_hist').get().then(function(s){
     var batch=db.batch(); s.docs.forEach(function(d){batch.delete(d.ref);});
-    var u=null; try{u=JSON.parse(localStorage.getItem('voltum_import_undo'));}catch(e){}
-    if(u&&u.ajusteId){batch.set(db.collection('movimientos').doc(u.ajusteId),{importe:u.importe,concepto:u.concepto,_histOrig:firebase.firestore.FieldValue.delete()},{merge:true});}
+    // restaurar 3 lumps
+    if(snap&&snap.lumps)snap.lumps.forEach(function(l){batch.set(db.collection('movimientos').doc(l.id),{id:l.id,fecha:l.fecha,tipo:l.tipo,importe:l.importe,concepto:l.concepto,clienteId:l.clienteId||'',obraId:l.obraId||''});});
+    // restaurar ajuste a original
+    var aj=AJUSTE||(snap?{_id:snap.ajusteId}:null);
+    var orig=(aj&&aj._histOrig)||(snap&&snap.ajusteOrig)||{importe:13130000,concepto:'Ajuste de caja'};
+    if(aj&&aj._id)batch.set(db.collection('movimientos').doc(aj._id),{tipo:'ingreso',importe:orig.importe,concepto:orig.concepto,_corr:firebase.firestore.FieldValue.delete(),_histOrig:firebase.firestore.FieldValue.delete()},{merge:true});
     return batch.commit().then(function(){return s.size;});
-  }).then(function(n){log('↩️ Deshecho: '+n+' movimientos borrados, ajuste restaurado.');alert('↩️ Deshecho. Refrescá la Caja.');cargar();})
+  }).then(function(n){log('↩️ Deshecho: '+n+' borrados, 3 retiros y ajuste restaurados.');alert('↩️ Deshecho. Refrescá la Caja.');cargar();})
   .catch(function(e){log('ERROR undo: '+e.message);alert('Error: '+e.message);});
 };
 
 cargar();
-</script>
-</body></html>
+</script></body></html>
