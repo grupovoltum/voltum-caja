@@ -117,6 +117,7 @@ function calcularPlan(){
   var map={}; MOVS.forEach(function(m){map[m._id]=m;});
   toDelete.forEach(function(d){delete map[d._id];});
   baseRec.forEach(function(r){map[r._id]=r;});
+  JM.forEach(function(p){delete map[jid(p)];}); // sacar jornales promedio viejos antes de recalcular
   var sBefore=saldoDe(MOVS);
   var sNoJ=saldoDe(Object.keys(map).map(function(k){return map[k];}));
   var jornalTotal=Math.round(sNoJ - sBefore); // egresos de jornal a agregar para igualar saldo
