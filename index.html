@@ -646,22 +646,26 @@ function ajIso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'
 function ajAddMeses(iso,n){const p=iso.split('-').map(Number);let y=p[0],m=p[1]-1+n;y+=Math.floor(m/12);m=((m%12)+12)%12;const last=new Date(y,m+1,0).getDate();return y+'-'+String(m+1).padStart(2,'0')+'-'+String(Math.min(p[2],last)).padStart(2,'0');}
 function ajMesAnt(iso){const p=iso.split('-').map(Number);let y=p[0],m=p[1]-1;if(m<1){m=12;y--;}return y+'-'+String(m).padStart(2,'0');}
 function ajCobradoHasta(oid,iso){return movimientos.filter(m=>m.obraId==oid&&esPos(m.tipo)&&(m.fecha||'')<=iso).reduce((a,b)=>a+(Number(b.importe)||0),0);}
+/* % del ajuste k cargado a mano en la Voltum Page (obra.ajustesPct, en %), como fracción */
+function ajPctManual(o,k){ const m=o&&o.ajustesPct; if(!m)return null; const x=m[String(k)]; if(x===undefined||x===null||x==='')return null; const v=Number(x); return isFinite(v)?v/100:null; }
 function ajustesObra(o){
   const r={tipo:ajTipo(o),total:0,pendiente:false};
   const base=ajBase(o); if(r.tipo==='ninguno'||!/^\d{4}-\d{2}-\d{2}$/.test(base)) return r;
   const n=AJ_MESES[r.tipo],hoy=ajIso(new Date()),presup=Number(o.valor)||0; let acum=0,prev=base;
   for(let k=1;k<=60;k++){
-    const f=ajAddMeses(base,n*k); if(f>hoy) break;
+    const f=ajAddMeses(base,n*k), man=ajPctManual(o,k);
+    if(f>hoy && man===null) break;
     const vD=Number(CAC_VALORES[ajMesAnt(prev)]),vH=Number(CAC_VALORES[ajMesAnt(f)]);
-    if(!(vD>0)||!(vH>0)){r.pendiente=true;break;}
+    const pct=man!==null?man:((vD>0&&vH>0)?vH/vD-1:null);
+    if(pct===null){r.pendiente=true;break;}
     const saldo=presup+acum-ajCobradoHasta(o.id,f);
-    acum+=Math.round(Math.max(0,saldo)*(vH/vD-1)); prev=f;
+    acum+=Math.round(Math.max(0,saldo)*pct); prev=f;
   }
   r.total=acum; return r;
 }
 /* Valor de la obra con los ajustes CAC aplicados (para saldos y "falta cobrar") */
 function valorAj(o){ return (Number(o&&o.valor)||0)+ajustesObra(o).total; }
-function ajNota(o){ const a=ajustesObra(o); if(a.tipo==='ninguno')return ''; return (a.tipo==='trimestral'?'Ajuste trimestral CAC':'Ajuste cuatrimestral CAC')+(a.total?' · +'+fmt(a.total):'')+(a.pendiente?' · falta índice CAC':''); }
+function ajNota(o){ const a=ajustesObra(o); if(a.tipo==='ninguno')return ''; return (a.tipo==='trimestral'?'Ajuste trimestral CAC':'Ajuste cuatrimestral CAC')+(a.total?' · +'+fmt(a.total):'')+(a.pendiente?' · ajuste vencido, falta el %':''); }
 function cobradoCliente(cliId){return movimientos.filter(m=>m.clienteId==cliId&&esPos(m.tipo)).reduce((a,b)=>a+b.importe,0);}
 
 function showTab(t){
