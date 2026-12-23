@@ -633,6 +633,39 @@ function calcTotales(){
   return{ing,egr,saldo:ing-egr};
 }
 function cobradoObra(obraId){return movimientos.filter(m=>m.obraId==obraId&&esPos(m.tipo)).reduce((a,b)=>a+b.importe,0);}
+
+/* ===== Ajuste por índice CAC (mismo cálculo que la Voltum Page / Cobranzas) =====
+   Obras con ajusteTipo 'trimestral' | 'cuatrimestral' y fechaCotizacion (o inicio):
+   cada 3/4 meses el saldo pendiente se actualiza por la variación del índice CAC
+   del mes anterior a cada fecha. Índices en indices/cac {valores:{'YYYY-MM':n}}. */
+let CAC_VALORES={};
+const AJ_MESES={trimestral:3,cuatrimestral:4};
+function ajTipo(o){const t=(o&&o.ajusteTipo)||'ninguno';return AJ_MESES[t]?t:'ninguno';}
+function ajBase(o){return (o&&(o.fechaCotizacion||o.inicio))||'';}
+function ajIso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function ajAddMeses(iso,n){const p=iso.split('-').map(Number);let y=p[0],m=p[1]-1+n;y+=Math.floor(m/12);m=((m%12)+12)%12;const last=new Date(y,m+1,0).getDate();return y+'-'+String(m+1).padStart(2,'0')+'-'+String(Math.min(p[2],last)).padStart(2,'0');}
+function ajMesAnt(iso){const p=iso.split('-').map(Number);let y=p[0],m=p[1]-1;if(m<1){m=12;y--;}return y+'-'+String(m).padStart(2,'0');}
+function ajCobradoHasta(oid,iso){return movimientos.filter(m=>m.obraId==oid&&esPos(m.tipo)&&(m.fecha||'')<=iso).reduce((a,b)=>a+(Number(b.importe)||0),0);}
+/* % del ajuste k cargado a mano en la Voltum Page (obra.ajustesPct, en %), como fracción */
+function ajPctManual(o,k){ const m=o&&o.ajustesPct; if(!m)return null; const x=m[String(k)]; if(x===undefined||x===null||x==='')return null; const v=Number(x); return isFinite(v)?v/100:null; }
+function ajustesObra(o){
+  const r={tipo:ajTipo(o),total:0,pendiente:false};
+  const base=ajBase(o); if(r.tipo==='ninguno'||!/^\d{4}-\d{2}-\d{2}$/.test(base)) return r;
+  const n=AJ_MESES[r.tipo],hoy=ajIso(new Date()),presup=Number(o.valor)||0; let acum=0,prev=base;
+  for(let k=1;k<=60;k++){
+    const f=ajAddMeses(base,n*k), man=ajPctManual(o,k);
+    if(f>hoy && man===null) break;
+    const vD=Number(CAC_VALORES[ajMesAnt(prev)]),vH=Number(CAC_VALORES[ajMesAnt(f)]);
+    const pct=man!==null?man:((vD>0&&vH>0)?vH/vD-1:null);
+    if(pct===null){r.pendiente=true;break;}
+    const saldo=presup+acum-ajCobradoHasta(o.id,f);
+    acum+=Math.round(Math.max(0,saldo)*pct); prev=f;
+  }
+  r.total=acum; return r;
+}
+/* Valor de la obra con los ajustes CAC aplicados (para saldos y "falta cobrar") */
+function valorAj(o){ return (Number(o&&o.valor)||0)+ajustesObra(o).total; }
+function ajNota(o){ const a=ajustesObra(o); if(a.tipo==='ninguno')return ''; return (a.tipo==='trimestral'?'Ajuste trimestral CAC':'Ajuste cuatrimestral CAC')+(a.total?' · +'+fmt(a.total):'')+(a.pendiente?' · ajuste vencido, falta el %':''); }
 function cobradoCliente(cliId){return movimientos.filter(m=>m.clienteId==cliId&&esPos(m.tipo)).reduce((a,b)=>a+b.importe,0);}
 
 function showTab(t){
@@ -828,8 +861,9 @@ function eliminarObra(id){
 
 function obraCard(o, clickable){
   const cob=cobradoObra(o.id);
-  const flt=o.valor>0?Math.max(0,o.valor-cob):null;
-  const pct=o.valor>0?Math.min(100,Math.round(cob/o.valor*100)):null;
+  const vAj=valorAj(o);
+  const flt=vAj>0?Math.max(0,vAj-cob):null;
+  const pct=vAj>0?Math.min(100,Math.round(cob/vAj*100)):null;
   const barCls=pct===null?'ok':pct>=100?'ok':pct>=50?'warn':'danger';
   const clickAttr=clickable?`onclick="verCCObra('${o.id}')" class="obra-card clickable"`:`class="obra-card"`;
   return`<div ${clickAttr}>
@@ -855,7 +889,7 @@ function obraCard(o, clickable){
     <div style="display:grid;grid-template-columns:1fr 1fr${flt!==null?' 1fr':''};gap:8px;margin-bottom:${pct!==null?'10px':'4px'}">
       <div>
         <div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:'DM Mono',monospace">Valor obra</div>
-        <div style="font-weight:600;font-family:'DM Mono',monospace;font-size:12px;color:var(--blue)">${o.valor>0?fmt(o.valor):'—'}</div>
+        <div style="font-weight:600;font-family:'DM Mono',monospace;font-size:12px;color:var(--blue)">${valorAj(o)>0?fmt(valorAj(o)):'—'}</div>${ajNota(o)?`<div style="font-size:10.5px;color:var(--text-3,#888)">${ajNota(o)}</div>`:''}
         <button class="btn sm" style="margin-top:5px;padding:2px 8px;height:auto;font-size:10px" onclick="event.stopPropagation();editarPrecioObra('${o.id}')" title="Modificar el precio de la obra">✎ Editar</button>
       </div>
       <div>
@@ -928,7 +962,7 @@ function renderCCNav(){
     clientes.map(c=>{
       const obrasC=obras.filter(o=>o.clienteId==c.id);
       const cobrado=cobradoCliente(c.id);
-      const valorTotal=obrasC.reduce((a,b)=>a+(b.valor||0),0);
+      const valorTotal=obrasC.reduce((a,b)=>a+valorAj(b),0);
       const falta=valorTotal>0?Math.max(0,valorTotal-cobrado):null;
       return`<div class="cc-card" onclick="verCCCliente('${c.id}')">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
@@ -952,7 +986,7 @@ function verCCCliente(cliId){
   wrap.style.display='block';
   const obrasC=obras.filter(o=>o.clienteId==cliId);
   const cobrado=cobradoCliente(cliId);
-  const valorTotal=obrasC.reduce((a,b)=>a+(b.valor||0),0);
+  const valorTotal=obrasC.reduce((a,b)=>a+valorAj(b),0);
   const falta=valorTotal>0?Math.max(0,valorTotal-cobrado):null;
   wrap.innerHTML=`
     <button class="back-btn" onclick="renderCCNav()">← Volver a clientes</button>
@@ -983,8 +1017,9 @@ function verCCObra(obraId){
   const ms=movimientos.filter(m=>m.obraId==obraId).sort((a,b)=>a.fecha.localeCompare(b.fecha));
   let acum=0;
   const cob=cobradoObra(obraId);
-  const flt=obra.valor>0?Math.max(0,obra.valor-cob):null;
-  const pct=obra.valor>0?Math.min(100,Math.round(cob/obra.valor*100)):null;
+  const vAj=valorAj(obra);
+  const flt=vAj>0?Math.max(0,vAj-cob):null;
+  const pct=vAj>0?Math.min(100,Math.round(cob/vAj*100)):null;
   const rows=ms.map((m,i)=>{
     const debe=!esPos(m.tipo)?m.importe:0,haber=esPos(m.tipo)?m.importe:0;
     acum+=haber-debe;
@@ -1009,7 +1044,7 @@ function verCCObra(obraId){
         ${obra.notas?`<div style="font-size:12px;color:var(--text3);margin-top:4px">${obra.notas}</div>`:''}
       </div>
       <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
-        ${obra.valor>0?`<div><div class="metric-lbl">Valor de la obra</div><div style="font-size:22px;font-weight:700;font-family:'DM Mono',monospace;color:var(--blue)">${fmt(obra.valor)}</div></div>`:''}
+        ${valorAj(obra)>0?`<div><div class="metric-lbl">${ajTipo(obra)!=='ninguno'?'Valor actualizado (CAC)':'Valor de la obra'}</div><div style="font-size:22px;font-weight:700;font-family:'DM Mono',monospace;color:var(--blue)">${fmt(valorAj(obra))}</div>${ajNota(obra)?`<div style="font-size:11px;opacity:.7">Original ${fmt(obra.valor||0)} · ${ajNota(obra)}</div>`:''}</div>`:''}
         <div><div class="metric-lbl">Cobrado</div><div style="font-size:22px;font-weight:700;font-family:'DM Mono',monospace" class="pos">${fmt(cob)}</div></div>
         ${flt!==null?`<div><div class="metric-lbl">Falta cobrar</div><div style="font-size:22px;font-weight:700;font-family:'DM Mono',monospace;color:var(--amber)">${fmt(flt)}</div></div>`:''}
       </div>
@@ -1042,7 +1077,7 @@ function renderResumen(){
   const mh=movimientos.filter(m=>m.fecha===hoy);
   const ingH=mh.filter(m=>esPos(m.tipo)).reduce((a,b)=>a+b.importe,0);
   const egrH=mh.filter(m=>!esPos(m.tipo)).reduce((a,b)=>a+b.importe,0);
-  const valObras=obras.reduce((a,b)=>a+(b.valor||0),0);
+  const valObras=obras.reduce((a,b)=>a+valorAj(b),0);
   const cobObras=obras.reduce((a,b)=>a+cobradoObra(b.id),0);
   const faltaObras=Math.max(0,valObras-cobObras);
   document.getElementById('metrics-resumen').innerHTML=`
@@ -1059,7 +1094,7 @@ function renderResumen(){
   document.getElementById('tabla-resumen-obras').innerHTML=`
     <thead><tr><th>Obra</th><th style="text-align:right">Cobrado</th><th style="text-align:right">Falta</th><th>%</th></tr></thead>
     <tbody>${obras.map(o=>{
-      const c=cobradoObra(o.id),flt=o.valor>0?Math.max(0,o.valor-c):null,pct=o.valor>0?Math.min(100,Math.round(c/o.valor*100)):null;
+      const vAj=valorAj(o),c=cobradoObra(o.id),flt=vAj>0?Math.max(0,vAj-c):null,pct=vAj>0?Math.min(100,Math.round(c/vAj*100)):null;
       const cli=clientes.find(x=>x.id==o.clienteId);
       return`<tr><td><div style="font-weight:500;font-size:13px">${o.nombre}</div><div style="font-size:11px;color:var(--text3)">${cli?cli.nombre:''}</div></td>
         <td style="text-align:right;font-family:'DM Mono',monospace" class="pos">${fmt(c)}</td>
@@ -1095,8 +1130,9 @@ function exportarExcel(){
   }).join('');
   const obraRows=obras.map(o=>{
     const cli=clientes.find(c=>c.id==o.clienteId),cob=cobradoObra(o.id);
-    const flt=o.valor>0?Math.max(0,o.valor-cob).toFixed(2):'—';
-    const pct=o.valor>0?Math.round(cob/o.valor*100)+'%':'—';
+    const vAj=valorAj(o);
+    const flt=vAj>0?Math.max(0,vAj-cob).toFixed(2):'—';
+    const pct=vAj>0?Math.round(cob/vAj*100)+'%':'—';
     return`<tr><td>${o.nombre}</td><td>${cli?cli.nombre:''}</td><td>${o.estado}</td><td style="text-align:right">${o.valor>0?o.valor.toFixed(2):''}</td><td style="text-align:right;color:#1a7a52">${cob.toFixed(2)}</td><td style="text-align:right;color:#b83c1e">${flt}</td><td style="text-align:center">${pct}</td></tr>`;
   }).join('');
   const s=tIng-tEgr;
@@ -1362,6 +1398,11 @@ window.addEventListener('load', function(){
     jornales.sort(function(a,b){return a.fecha.localeCompare(b.fecha);});
     listo.jor = true; check();
   }, function(err){ toast('Error cargando jornales: '+err.message, false); });
+
+  db.collection('indices').doc('cac').onSnapshot(function(d){
+    CAC_VALORES=(d.exists&&d.data().valores)||{};
+    if(listo.mov && listo.cli && listo.obras && listo.ret && listo.jor){ renderBanner(); renderObras(); }
+  }, function(err){ console.log('indice CAC:', err.message); });
 
   db.collection('presupuestos').onSnapshot(function(snap){
     presupuestos = snap.docs.map(function(d){return d.data();});
