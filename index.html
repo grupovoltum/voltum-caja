@@ -493,6 +493,14 @@
             <input type="date" id="obra-inicio">
           </div>
           <div class="field">
+            <label>Ajuste por índice CAC</label>
+            <select id="obra-ajuste">
+              <option value="trimestral">Trimestral (cada 3 meses)</option>
+              <option value="cuatrimestral">Cuatrimestral (cada 4 meses)</option>
+              <option value="ninguno">Sin ajuste</option>
+            </select>
+          </div>
+          <div class="field">
             <label>Estado</label>
             <select id="obra-estado">
               <option value="activa">Activa</option>
@@ -1507,7 +1515,8 @@ window.addEventListener('load', function(){
     var valor=parseFloat(document.getElementById('obra-valor').value)||0;
     if(!nombre||!clienteId){alert('Nombre y cliente son obligatorios.');return;}
     var id=uid();
-    var ob={id:id,nombre:nombre,clienteId:clienteId,valor:valor,inicio:document.getElementById('obra-inicio').value,estado:document.getElementById('obra-estado').value,notas:document.getElementById('obra-notas').value.trim()};
+    var _ini=document.getElementById('obra-inicio').value; var _aj=(document.getElementById('obra-ajuste')||{}).value||'trimestral';
+    var ob={id:id,nombre:nombre,clienteId:clienteId,valor:valor,inicio:_ini,estado:document.getElementById('obra-estado').value,notas:document.getElementById('obra-notas').value.trim(),ajusteTipo:_aj,fechaCotizacion:_ini||new Date().toISOString().slice(0,10)};
     db.collection('obras').doc(id).set(ob)
       .then(function(){['obra-nombre','obra-valor','obra-notas'].forEach(function(x){document.getElementById(x).value='';});toast('Obra guardada');})
       .catch(function(e){toast('Error: '+e.message,false);});
